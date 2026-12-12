@@ -17,19 +17,18 @@ let enableECH = false;
 let customDNS = 'https://dns.joeyblog.eu.org/joeyblog';
 let customECHDomain = 'cloudflare-ech.com';
 
-// 默认优选域名列表
+// 默认优选域名列表（已清理失效/过期域名，加入三网分运营商优选域名）
 const directDomains = [
-    { name: "cloudflare.182682.xyz", domain: "cloudflare.182682.xyz" },
-    { domain: "freeyx.cloudflare88.eu.org" },
-    { domain: "bestcf.top" },
-    { domain: "cdn.2020111.xyz" },
-    { domain: "cf.0sm.com" },
-    { domain: "cf.090227.xyz" },
-    { domain: "cf.zhetengsha.eu.org" },
-    { domain: "cfip.1323123.xyz" },
-    { domain: "cloudflare-ip.mofashi.ltd" },
-    { domain: "cf.877771.xyz" },
-    { domain: "xn--b6gac.eu.org" }
+    { name: "电信优选域名", domain: "ct.090227.xyz" },
+    { name: "联通优选域名", domain: "cu.090227.xyz" },
+    { name: "移动优选域名", domain: "cmcc.090227.xyz" },
+    { name: "三网优选-090227", domain: "cf.090227.xyz" },
+    { name: "三网优选-877774", domain: "cf.877774.xyz" },
+    { name: "三网优选-877771", domain: "cf.877771.xyz" },
+    { name: "三网优选-182682", domain: "cloudflare.182682.xyz" },
+    { name: "三网优选-0sm", domain: "cf.0sm.com" },
+    { name: "三网优选-1323123", domain: "cfip.1323123.xyz" },
+    { name: "三网优选-mofashi", domain: "cloudflare-ip.mofashi.ltd" }
 ];
 
 // 默认优选IP来源URL
@@ -52,51 +51,55 @@ async function md5Hex(text) {
     return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// 获取动态IP列表（支持IPv4/IPv6和运营商筛选）
+// 获取动态IP列表（支持IPv4/IPv6和移动/联通/电信运营商筛选，使用 HostMonit 三网优选接口）
 async function fetchDynamicIPs(ipv4Enabled = true, ipv6Enabled = true, ispMobile = true, ispUnicom = true, ispTelecom = true) {
-    const ispNames = {
-        ctcc: '电信',
-        cucc: '联通',
-        cmcc: '移动',
-        bgp: '多线',
-        ipv6: 'IPv6'
+    const lineToIsp = {
+        CM: '移动',
+        CU: '联通',
+        CT: '电信'
     };
 
-    try {
-        const time = String(Date.now());
-        const inner = await md5Hex(atob('RGRsVHh0TjBzVU91'));
-        const key = await md5Hex(inner + atob('NzBjbG91ZGZsYXJlYXBpa2V5') + time);
-        const response = await fetch(`${atob('aHR0cHM6Ly9hcGkudW91aW4uY29tL2luZGV4LnBocC9pbmRleC9DbG91ZGZsYXJl')}?key=${key}&time=${time}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0' }
+    const fetchByType = async (isIPv6) => {
+        const payload = isIPv6 ? { key: 'iDetkOys', type: 'v6' } : { key: 'iDetkOys' };
+        const response = await fetch('https://api.hostmonit.com/get_optimization_ip', {
+            method: 'POST',
+            headers: {
+                'User-Agent': 'Mozilla/5.0',
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
         });
         if (!response.ok) return [];
         const data = await response.json();
-        const groups = data && data.data;
-        if (!groups) return [];
+        if (!data || data.code !== 200 || !Array.isArray(data.info)) return [];
 
-        const results = [];
-        for (const groupKey of Object.keys(ispNames)) {
-            const isIPv6 = groupKey === 'ipv6';
-            if (isIPv6 && !ipv6Enabled) continue;
-            if (!isIPv6 && !ipv4Enabled) continue;
-
-            const isp = ispNames[groupKey];
+        const counters = {};
+        const list = [];
+        for (const entry of data.info) {
+            const ip = String(entry && entry.ip || '').trim();
+            const line = String(entry && entry.line || '').toUpperCase();
+            const isp = lineToIsp[line];
+            if (!ip || !isp) continue;
             if (isp === '移动' && !ispMobile) continue;
             if (isp === '联通' && !ispUnicom) continue;
             if (isp === '电信' && !ispTelecom) continue;
 
-            const group = groups[groupKey];
-            const info = group && Array.isArray(group.info) ? group.info : [];
-            let index = 0;
-            for (const entry of info) {
-                const ip = String(entry && entry.ip || '').trim();
-                if (!ip) continue;
-                index++;
-                // 接口不返回机房信息，用序号占位避免同线路节点重名
-                results.push({ isp: isp, ip: ip, colo: String(index).padStart(2, '0') });
-            }
+            const label = isIPv6 ? `${isp}v6` : isp;
+            counters[label] = (counters[label] || 0) + 1;
+            const colo = entry.colo && entry.colo !== 'Default'
+                ? `${entry.colo}-${String(counters[label]).padStart(2, '0')}`
+                : String(counters[label]).padStart(2, '0');
+            list.push({ isp: label, ip: ip, colo: colo });
         }
-        return results;
+        return list;
+    };
+
+    try {
+        const tasks = [];
+        if (ipv4Enabled) tasks.push(fetchByType(false));
+        if (ipv6Enabled) tasks.push(fetchByType(true));
+        const chunks = await Promise.all(tasks);
+        return chunks.flat();
     } catch (e) {
         return [];
     }
