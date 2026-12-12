@@ -1,0 +1,40 @@
+name: Auto Update Cloudflare Optimized Domains
+
+on:
+  schedule:
+    # 每周一 UTC 03:00（东京时间中午 12:00）自动检测并更新存活优选域名
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-domains:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check and refresh optimized domains
+        run: node scripts/update-domains.mjs
+
+      - name: Validate _worker.js ESM syntax
+        run: node --input-type=module --check < _worker.js
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet _worker.js; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add _worker.js
+          git commit -m "chore: auto-refresh live Cloudflare optimized domains"
+          git push origin main

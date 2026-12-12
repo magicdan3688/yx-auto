@@ -28,7 +28,8 @@ const directDomains = [
     { name: "三网优选-182682", domain: "cloudflare.182682.xyz" },
     { name: "三网优选-0sm", domain: "cf.0sm.com" },
     { name: "三网优选-1323123", domain: "cfip.1323123.xyz" },
-    { name: "三网优选-mofashi", domain: "cloudflare-ip.mofashi.ltd" }
+    { name: "三网优选-mofashi", domain: "cloudflare-ip.mofashi.ltd" },
+    { name: "三网优选-icook", domain: "icook.hk" }
 ];
 
 // 默认优选IP来源URL
